@@ -21,29 +21,28 @@ const formatOptions = [
   { value: 'youtube', label: 'YouTube Script', icon: '▶️' },
 ];
 
-const testimonials = [
-  {
-    name: "Sarah Chen",
-    role: "Content Marketing Manager",
-    company: "TechFlow",
-    text: "ContentMorph cut my content creation time by 80%. What used to take hours now takes minutes.",
-    avatar: "SC"
-  },
-  {
-    name: "Marcus Johnson",
-    role: "Solo Entrepreneur",
-    company: "Growth Labs",
-    text: "I went from posting once a week to daily across all platforms. Game changer for my personal brand.",
-    avatar: "MJ"
-  },
-  {
-    name: "Emily Rodriguez",
-    role: "Social Media Manager",
-    company: "CreativeAgency",
-    text: "The AI understands tone perfectly. My LinkedIn posts sound professional, and my tweets stay casual.",
-    avatar: "ER"
+// Helper function to parse Twitter thread into individual tweets
+function parseTwitterThread(content: string): string[] {
+  // Split by common tweet separators (numbered tweets like "1/", "2/", etc.)
+  const tweets: string[] = [];
+
+  // Try to split by numbered pattern (1/, 2/, etc. or 1., 2., etc.)
+  const numberedPattern = /(?:^|\n)(?:\d+[\/\.\)]\s*)/;
+  const parts = content.split(numberedPattern).filter(part => part.trim());
+
+  if (parts.length > 1) {
+    return parts.map(t => t.trim()).filter(t => t.length > 0);
   }
-];
+
+  // If no numbered pattern found, try splitting by double newlines
+  const byNewlines = content.split(/\n\n+/).filter(part => part.trim());
+  if (byNewlines.length > 1) {
+    return byNewlines.map(t => t.trim()).filter(t => t.length > 0);
+  }
+
+  // Return as single tweet if no clear separation
+  return [content.trim()];
+}
 
 export default function Home() {
   const [content, setContent] = useState('');
@@ -54,8 +53,10 @@ export default function Home() {
   const [copiedFormat, setCopiedFormat] = useState<string | null>(null);
   const [usageCount, setUsageCount] = useState(0);
   const [isPro, setIsPro] = useState(false);
+  const [isCheckoutLoading, setIsCheckoutLoading] = useState(false);
 
   const FREE_LIMIT = 5;
+  const PRO_PRICE = 9; // $9/month
 
   useEffect(() => {
     // Load usage from localStorage
@@ -81,6 +82,38 @@ export default function Home() {
     const newCount = usageCount + 1;
     setUsageCount(newCount);
     localStorage.setItem('contentmorph_usage', JSON.stringify({ date: today, count: newCount }));
+  };
+
+  const handleUpgradeToPro = async () => {
+    if (isPro) return;
+
+    setIsCheckoutLoading(true);
+    setError('');
+
+    try {
+      const response = await fetch('/api/checkout', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          price_amount: PRO_PRICE,
+          order_description: 'ContentMorph Pro Subscription - 1 Month',
+        }),
+      });
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(data.error || 'Failed to create checkout');
+      }
+
+      // Redirect to Stripe Checkout page
+      if (data.checkout_url) {
+        window.location.href = data.checkout_url;
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to start checkout');
+      setIsCheckoutLoading(false);
+    }
   };
 
   const handleGenerate = async () => {
@@ -151,12 +184,21 @@ export default function Home() {
                   {FREE_LIMIT - usageCount} free generations left today
                 </span>
               )}
-              <a
-                href="#pricing"
-                className="px-4 py-2 text-sm font-medium text-white bg-gradient-to-r from-purple-600 to-blue-600 rounded-lg hover:opacity-90 transition-opacity"
-              >
-                {isPro ? 'Pro Member' : 'Upgrade to Pro'}
-              </a>
+              {isPro ? (
+                <span className="px-4 py-2 text-sm font-medium text-white bg-gradient-to-r from-green-600 to-emerald-600 rounded-lg">
+                  Pro Member
+                </span>
+              ) : (
+                <button
+                  onClick={handleUpgradeToPro}
+                  disabled={isCheckoutLoading}
+                  className={`px-4 py-2 text-sm font-medium text-white bg-gradient-to-r from-purple-600 to-blue-600 rounded-lg hover:opacity-90 transition-opacity ${
+                    isCheckoutLoading ? 'opacity-70 cursor-wait' : ''
+                  }`}
+                >
+                  {isCheckoutLoading ? 'Loading...' : 'Upgrade to Pro'}
+                </button>
+              )}
             </div>
           </div>
         </div>
@@ -284,11 +326,8 @@ export default function Home() {
               <h2 className="text-2xl font-bold text-center gradient-text">Your Transformed Content</h2>
 
               {generatedContent.twitter && (
-                <OutputCard
-                  title="Twitter/X Thread"
-                  icon="𝕏"
+                <TwitterThreadCard
                   content={generatedContent.twitter}
-                  formatKey="twitter"
                   copiedFormat={copiedFormat}
                   onCopy={copyToClipboard}
                 />
@@ -342,34 +381,76 @@ export default function Home() {
         </div>
       </section>
 
-      {/* Testimonials Section */}
+      {/* Community & Feedback Section */}
       <section className="py-20 px-4">
-        <div className="max-w-6xl mx-auto">
-          <h2 className="text-3xl font-bold text-center mb-4">Loved by Content Creators</h2>
-          <p className="text-gray-400 text-center mb-12">Join thousands of marketers and creators saving hours every week</p>
+        <div className="max-w-4xl mx-auto">
+          <h2 className="text-3xl font-bold text-center mb-4">Open Source & Community Driven</h2>
+          <p className="text-gray-400 text-center mb-12">Built in public. Your feedback shapes the future of ContentMorph.</p>
 
-          <div className="grid md:grid-cols-3 gap-6">
-            {testimonials.map((testimonial, i) => (
-              <div key={i} className="p-6 bg-[#111] rounded-xl border border-white/5">
-                <div className="flex items-center gap-3 mb-4">
-                  <div className="w-10 h-10 rounded-full bg-gradient-to-br from-purple-500 to-blue-500 flex items-center justify-center text-sm font-bold">
-                    {testimonial.avatar}
-                  </div>
-                  <div>
-                    <div className="font-medium">{testimonial.name}</div>
-                    <div className="text-sm text-gray-500">{testimonial.role} at {testimonial.company}</div>
-                  </div>
+          <div className="grid md:grid-cols-2 gap-6">
+            {/* GitHub Star Card */}
+            <a
+              href="https://github.com/gatordevin/contentmorph"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="group p-6 bg-[#111] rounded-xl border border-white/10 hover:border-purple-500/50 transition-all hover:bg-[#161616]"
+            >
+              <div className="flex items-center gap-4 mb-4">
+                <div className="w-12 h-12 rounded-xl bg-gradient-to-br from-gray-700 to-gray-900 flex items-center justify-center">
+                  <svg className="w-6 h-6 text-white" fill="currentColor" viewBox="0 0 24 24">
+                    <path fillRule="evenodd" d="M12 2C6.477 2 2 6.484 2 12.017c0 4.425 2.865 8.18 6.839 9.504.5.092.682-.217.682-.483 0-.237-.008-.868-.013-1.703-2.782.605-3.369-1.343-3.369-1.343-.454-1.158-1.11-1.466-1.11-1.466-.908-.62.069-.608.069-.608 1.003.07 1.531 1.032 1.531 1.032.892 1.53 2.341 1.088 2.91.832.092-.647.35-1.088.636-1.338-2.22-.253-4.555-1.113-4.555-4.951 0-1.093.39-1.988 1.029-2.688-.103-.253-.446-1.272.098-2.65 0 0 .84-.27 2.75 1.026A9.564 9.564 0 0112 6.844c.85.004 1.705.115 2.504.337 1.909-1.296 2.747-1.027 2.747-1.027.546 1.379.202 2.398.1 2.651.64.7 1.028 1.595 1.028 2.688 0 3.848-2.339 4.695-4.566 4.943.359.309.678.92.678 1.855 0 1.338-.012 2.419-.012 2.747 0 .268.18.58.688.482A10.019 10.019 0 0022 12.017C22 6.484 17.522 2 12 2z" clipRule="evenodd" />
+                  </svg>
                 </div>
-                <p className="text-gray-300">&ldquo;{testimonial.text}&rdquo;</p>
-                <div className="flex gap-1 mt-4">
-                  {[...Array(5)].map((_, j) => (
-                    <svg key={j} className="w-4 h-4 text-yellow-500" fill="currentColor" viewBox="0 0 20 20">
-                      <path d="M9.049 2.927c.3-.921 1.603-.921 1.902 0l1.07 3.292a1 1 0 00.95.69h3.462c.969 0 1.371 1.24.588 1.81l-2.8 2.034a1 1 0 00-.364 1.118l1.07 3.292c.3.921-.755 1.688-1.54 1.118l-2.8-2.034a1 1 0 00-1.175 0l-2.8 2.034c-.784.57-1.838-.197-1.539-1.118l1.07-3.292a1 1 0 00-.364-1.118L2.98 8.72c-.783-.57-.38-1.81.588-1.81h3.461a1 1 0 00.951-.69l1.07-3.292z" />
-                    </svg>
-                  ))}
+                <div>
+                  <h3 className="font-semibold text-lg group-hover:text-purple-400 transition-colors">Star on GitHub</h3>
+                  <p className="text-sm text-gray-500">Support the project</p>
                 </div>
               </div>
-            ))}
+              <p className="text-gray-400 text-sm">
+                If ContentMorph helps you save time, consider giving us a star. It helps others discover the project!
+              </p>
+              <div className="mt-4 flex items-center gap-2 text-purple-400 text-sm font-medium">
+                <svg className="w-4 h-4" fill="currentColor" viewBox="0 0 20 20">
+                  <path d="M9.049 2.927c.3-.921 1.603-.921 1.902 0l1.07 3.292a1 1 0 00.95.69h3.462c.969 0 1.371 1.24.588 1.81l-2.8 2.034a1 1 0 00-.364 1.118l1.07 3.292c.3.921-.755 1.688-1.54 1.118l-2.8-2.034a1 1 0 00-1.175 0l-2.8 2.034c-.784.57-1.838-.197-1.539-1.118l1.07-3.292a1 1 0 00-.364-1.118L2.98 8.72c-.783-.57-.38-1.81.588-1.81h3.461a1 1 0 00.951-.69l1.07-3.292z" />
+                </svg>
+                <span>Star on GitHub</span>
+                <svg className="w-4 h-4 group-hover:translate-x-1 transition-transform" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17 8l4 4m0 0l-4 4m4-4H3" />
+                </svg>
+              </div>
+            </a>
+
+            {/* Feedback Card */}
+            <a
+              href="https://github.com/gatordevin/contentmorph/issues/new"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="group p-6 bg-[#111] rounded-xl border border-white/10 hover:border-blue-500/50 transition-all hover:bg-[#161616]"
+            >
+              <div className="flex items-center gap-4 mb-4">
+                <div className="w-12 h-12 rounded-xl bg-gradient-to-br from-blue-600 to-purple-600 flex items-center justify-center">
+                  <svg className="w-6 h-6 text-white" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z" />
+                  </svg>
+                </div>
+                <div>
+                  <h3 className="font-semibold text-lg group-hover:text-blue-400 transition-colors">Share Feedback</h3>
+                  <p className="text-sm text-gray-500">Help us improve</p>
+                </div>
+              </div>
+              <p className="text-gray-400 text-sm">
+                Found a bug? Have a feature request? We&apos;d love to hear from you. Open an issue on GitHub.
+              </p>
+              <div className="mt-4 flex items-center gap-2 text-blue-400 text-sm font-medium">
+                <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M7 8h10M7 12h4m1 8l-4-4H5a2 2 0 01-2-2V6a2 2 0 012-2h14a2 2 0 012 2v8a2 2 0 01-2 2h-3l-4 4z" />
+                </svg>
+                <span>Open an Issue</span>
+                <svg className="w-4 h-4 group-hover:translate-x-1 transition-transform" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17 8l4 4m0 0l-4 4m4-4H3" />
+                </svg>
+              </div>
+            </a>
           </div>
         </div>
       </section>
@@ -455,12 +536,17 @@ export default function Home() {
                   Email support
                 </li>
               </ul>
-              <a
-                href="https://buy.stripe.com/test_placeholder"
-                className="block w-full py-3 rounded-lg font-medium text-center bg-gradient-to-r from-purple-600 to-blue-600 text-white hover:opacity-90 transition-opacity"
+              <button
+                onClick={handleUpgradeToPro}
+                disabled={isCheckoutLoading || isPro}
+                className={`block w-full py-3 rounded-lg font-medium text-center transition-opacity ${
+                  isPro
+                    ? 'bg-green-600 text-white cursor-default'
+                    : 'bg-gradient-to-r from-purple-600 to-blue-600 text-white hover:opacity-90'
+                } ${isCheckoutLoading ? 'opacity-70 cursor-wait' : ''}`}
               >
-                Upgrade to Pro
-              </a>
+                {isPro ? 'Current Plan' : isCheckoutLoading ? 'Loading...' : 'Upgrade to Pro'}
+              </button>
             </div>
           </div>
         </div>
@@ -477,12 +563,12 @@ export default function Home() {
               <span className="font-semibold">ContentMorph</span>
             </div>
             <div className="flex items-center gap-6 text-sm text-gray-500">
-              <a href="#" className="hover:text-white transition-colors">Privacy</a>
-              <a href="#" className="hover:text-white transition-colors">Terms</a>
-              <a href="#" className="hover:text-white transition-colors">Contact</a>
+              <a href="https://github.com/gatordevin/contentmorph" target="_blank" rel="noopener noreferrer" className="hover:text-white transition-colors">GitHub</a>
+              <a href="https://github.com/gatordevin/contentmorph/issues" target="_blank" rel="noopener noreferrer" className="hover:text-white transition-colors">Feedback</a>
+              <a href="mailto:hello@contentmorph.app" className="hover:text-white transition-colors">Contact</a>
             </div>
             <div className="text-sm text-gray-500">
-              © 2024 ContentMorph. All rights reserved.
+              © 2025 ContentMorph. All rights reserved.
             </div>
           </div>
         </div>
@@ -527,6 +613,84 @@ function OutputCard({
       </div>
       <div className="whitespace-pre-wrap text-gray-300 text-sm leading-relaxed">
         {content}
+      </div>
+    </div>
+  );
+}
+
+// Twitter Thread Card Component - displays individual tweets as cards
+function TwitterThreadCard({
+  content,
+  copiedFormat,
+  onCopy,
+}: {
+  content: string;
+  copiedFormat: string | null;
+  onCopy: (text: string, key: string) => void;
+}) {
+  const tweets = parseTwitterThread(content);
+
+  return (
+    <div className="p-6 bg-[#111] rounded-xl border border-white/10">
+      <div className="flex items-center justify-between mb-4">
+        <div className="flex items-center gap-2">
+          <span className="text-xl">&#120143;</span>
+          <h3 className="font-semibold">Twitter/X Thread</h3>
+          <span className="text-xs text-gray-500 bg-white/5 px-2 py-1 rounded-full">
+            {tweets.length} tweet{tweets.length !== 1 ? 's' : ''}
+          </span>
+        </div>
+        <button
+          onClick={() => onCopy(content, 'twitter-all')}
+          className={`px-4 py-2 text-sm rounded-lg transition-all ${
+            copiedFormat === 'twitter-all'
+              ? 'bg-green-500/20 text-green-400'
+              : 'bg-white/5 text-gray-400 hover:bg-white/10'
+          }`}
+        >
+          {copiedFormat === 'twitter-all' ? 'Copied All!' : 'Copy All'}
+        </button>
+      </div>
+
+      {/* Individual Tweet Cards */}
+      <div className="space-y-3">
+        {tweets.map((tweet, index) => (
+          <div
+            key={index}
+            className="relative p-4 bg-[#0a0a0a] rounded-lg border border-white/5 hover:border-white/10 transition-colors group"
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex-1">
+                <div className="flex items-center gap-2 mb-2">
+                  <span className="text-xs font-medium text-purple-400 bg-purple-500/10 px-2 py-0.5 rounded">
+                    {index + 1}/{tweets.length}
+                  </span>
+                  <span className="text-xs text-gray-500">
+                    {tweet.length} chars
+                  </span>
+                  {tweet.length > 280 && (
+                    <span className="text-xs text-red-400 bg-red-500/10 px-2 py-0.5 rounded">
+                      Over limit
+                    </span>
+                  )}
+                </div>
+                <p className="text-gray-300 text-sm leading-relaxed whitespace-pre-wrap">
+                  {tweet}
+                </p>
+              </div>
+              <button
+                onClick={() => onCopy(tweet, `twitter-${index}`)}
+                className={`shrink-0 px-3 py-1.5 text-xs rounded-md transition-all opacity-0 group-hover:opacity-100 ${
+                  copiedFormat === `twitter-${index}`
+                    ? 'bg-green-500/20 text-green-400 opacity-100'
+                    : 'bg-white/5 text-gray-400 hover:bg-white/10'
+                }`}
+              >
+                {copiedFormat === `twitter-${index}` ? 'Copied!' : 'Copy'}
+              </button>
+            </div>
+          </div>
+        ))}
       </div>
     </div>
   );
